@@ -33,12 +33,12 @@ export function exportTimetableToPdf(options: TimetableExportOptions) {
     room = 'CR-200',
     slots = [],
     periodTimings = [
-      { period: 1, time: '08:30 - 09:20' },
-      { period: 2, time: '09:25 - 10:15' },
-      { period: 3, time: '10:30 - 11:20' },
-      { period: 4, time: '11:25 - 12:15' },
-      { period: 5, time: '01:00 - 01:50' },
-      { period: 6, time: '01:55 - 02:45' },
+      { period: 1, time: '08:00 - 08:45' },
+      { period: 2, time: '08:45 - 09:30' },
+      { period: 3, time: '09:30 - 10:15' },
+      { period: 4, time: '10:30 - 11:15' },
+      { period: 5, time: '11:15 - 12:00' },
+      { period: 6, time: '12:00 - 12:45' },
     ]
   } = options;
 
@@ -117,7 +117,15 @@ export function exportTimetableToPdf(options: TimetableExportOptions) {
   const head = [
     [
       { content: 'DAY / HOUR', styles: { halign: 'center', fillColor: [0, 33, 71], textColor: [255, 255, 255] } },
-      ...periodTimings.map(p => ({
+      ...periodTimings.slice(0, 3).map(p => ({
+        content: `Period ${p.period}\n${p.time}`,
+        styles: { halign: 'center', fillColor: [0, 33, 71], textColor: [255, 255, 255] }
+      })),
+      {
+        content: 'BREAK\n10:15 - 10:30',
+        styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [100, 116, 139], fontStyle: 'bold' }
+      },
+      ...periodTimings.slice(3).map(p => ({
         content: `Period ${p.period}\n${p.time}`,
         styles: { halign: 'center', fillColor: [0, 33, 71], textColor: [255, 255, 255] }
       }))
@@ -134,32 +142,56 @@ export function exportTimetableToPdf(options: TimetableExportOptions) {
       }
     ];
 
-    periodTimings.forEach(p => {
-      const slot = rowSlots.find(s => s.period === p.period);
-      if (!slot || !slot.course_code) {
-        dayCells.push({
+    // Helper for rendering a slot (supports stacked parallel subjects like Languages & Electives)
+    const renderSlotCell = (p: { period: number; time: string }) => {
+      const matchingSlots = rowSlots.filter(s => s.period === p.period);
+      if (matchingSlots.length === 0 || !matchingSlots[0].course_code) {
+        return {
           content: '—\nFree',
           styles: { halign: 'center', valign: 'middle', textColor: [148, 163, 184], fontSize: 8 }
-        });
-      } else {
+        };
+      }
+
+      const isAnyLab = matchingSlots.some(s => s.is_lab || s.room?.toLowerCase().includes('lab'));
+      
+      const content = matchingSlots.map(slot => {
         const title = slot.course_short || slot.course_name || '';
         const roomBadge = slot.room ? `[${slot.room}]` : '';
-        const faculty = slot.faculty_name ? `\n👤 ${slot.faculty_name}` : '';
-        const isLab = slot.is_lab || slot.room?.toLowerCase().includes('lab');
+        const faculty = slot.faculty_name ? ` (👤 ${slot.faculty_name})` : '';
+        return `${slot.course_code}: ${title} ${roomBadge}${faculty}`;
+      }).join('\n----\n');
 
-        dayCells.push({
-          content: `${slot.course_code}\n${title} ${roomBadge}${faculty}`,
-          styles: {
-            halign: 'center',
-            valign: 'middle',
-            fontStyle: 'bold',
-            fillColor: isLab ? [240, 253, 244] : [255, 255, 255],
-            textColor: isLab ? [22, 101, 52] : [0, 33, 71],
-            fontSize: 7.5
-          }
-        });
+      return {
+        content: content,
+        styles: {
+          halign: 'center',
+          valign: 'middle',
+          fontStyle: 'bold',
+          fillColor: isAnyLab ? [240, 253, 244] : [255, 255, 255],
+          textColor: isAnyLab ? [22, 101, 52] : [0, 33, 71],
+          fontSize: matchingSlots.length > 1 ? 6.5 : 7.5
+        }
+      };
+    };
+
+    // Periods 1 to 3
+    periodTimings.slice(0, 3).forEach(p => dayCells.push(renderSlotCell(p)));
+
+    // Morning Break Column
+    dayCells.push({
+      content: 'B\nR\nE\nA\nK',
+      styles: {
+        halign: 'center',
+        valign: 'middle',
+        fillColor: [248, 250, 252],
+        textColor: [148, 163, 184],
+        fontSize: 7,
+        fontStyle: 'bold'
       }
     });
+
+    // Periods 4 to 6
+    periodTimings.slice(3).forEach(p => dayCells.push(renderSlotCell(p)));
 
     return dayCells;
   });

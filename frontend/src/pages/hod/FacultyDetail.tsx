@@ -104,15 +104,17 @@ export default function FacultyDetailModal({
       // Merge with existing allocations if available
       if (facResp.data.allocations) {
         for (const existingAlloc of facResp.data.allocations) {
-          const idx = initAlloc.findIndex(a => a.subject_id === existingAlloc.subject_id);
-          if (idx >= 0) {
+          const idx = initAlloc.findIndex(
+            a => a.subject_id === existingAlloc.subject_id && (!a.is_allocated || a.section === existingAlloc.section)
+          );
+          if (idx >= 0 && !initAlloc[idx].is_allocated) {
             initAlloc[idx] = { 
               ...initAlloc[idx], 
               ...existingAlloc, 
               is_allocated: existingAlloc.approval === 'APPROVED'
             };
           } else {
-            // Include allocated subjects even if faculty did not submit preference for them (e.g. administrative assignments or guest faculty)
+            // Include allocated subjects or parallel sections even if not in initial unallocated list
             initAlloc.push({
               preference_item_id: 0,
               subject_id: existingAlloc.subject_id,
@@ -146,6 +148,13 @@ export default function FacultyDetailModal({
     }
   };
 
+  const [capExceededModal, setCapExceededModal] = useState<{
+    isOpen: boolean;
+    allocated: number;
+    cap: number;
+    excess: number;
+  }>({ isOpen: false, allocated: 0, cap: 0, excess: 0 });
+
   const calcTotal = (allocs: AllocationRow[]) => {
     const total = allocs.filter(a => a.is_allocated).reduce((sum, a) => sum + a.total_hours, 0);
     setTotalAllocated(total);
@@ -168,6 +177,18 @@ export default function FacultyDetailModal({
       }
       updated[idx] = row;
       calcTotal(updated);
+
+      // Check if newly chosen hours immediately exceed cap
+      const projectedTotal = updated.filter(a => a.is_allocated).reduce((sum, a) => sum + a.total_hours, 0);
+      if (projectedTotal > hourCap) {
+        setCapExceededModal({
+          isOpen: true,
+          allocated: projectedTotal,
+          cap: hourCap,
+          excess: projectedTotal - hourCap,
+        });
+      }
+
       return updated;
     });
   };
@@ -176,7 +197,13 @@ export default function FacultyDetailModal({
     const approved = allocations.filter(a => a.is_allocated);
     const newTotal = approved.reduce((s, a) => s + a.total_hours, 0);
     if (newTotal > hourCap) {
-      toast.error(`Allocation exceeds hour cap: ${newTotal} / ${hourCap} hours.`);
+      setCapExceededModal({
+        isOpen: true,
+        allocated: newTotal,
+        cap: hourCap,
+        excess: newTotal - hourCap,
+      });
+      toast.error(`Hour cap exceeded! Cannot allocate ${newTotal} hrs (Cap: ${hourCap} hrs).`);
       return;
     }
     try {
@@ -365,16 +392,64 @@ export default function FacultyDetailModal({
       </div>
 
       {/* Actions */}
-      <div style={{ display: 'flex', gap: '12px', marginTop: '24px', justifyContent: 'flex-end' }}>
-        <button onClick={saveAllocations}
+      <div style={{ display: 'flex', gap: '12px', marginTop: '24px', justifyContent: 'flex-end', alignItems: 'center' }}>
+        {totalAllocated > hourCap && (
+          <span style={{ fontSize: '13px', fontWeight: 700, color: '#DC2626' }}>
+            ⚠️ Total hours exceed cap by {totalAllocated - hourCap}h. Saving is blocked.
+          </span>
+        )}
+        <button 
+          onClick={saveAllocations}
+          disabled={totalAllocated > hourCap}
           style={{
             padding: '12px 32px', borderRadius: '10px', border: 'none',
-            background: '#002147', color: 'white', fontWeight: 700, fontSize: '14px', cursor: 'pointer'
+            background: totalAllocated > hourCap ? '#94A3B8' : '#002147',
+            color: 'white', fontWeight: 700, fontSize: '14px',
+            cursor: totalAllocated > hourCap ? 'not-allowed' : 'pointer',
+            transition: 'all 0.15s'
           }}>
           💾 Save Allocations
         </button>
       </div>
       </div>
+
+      {/* HOUR CAP EXCEEDED ALERT MODAL POPUP */}
+      {capExceededModal.isOpen && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,15,35,0.7)', backdropFilter: 'blur(5px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '20px'
+        }}>
+          <div className="card animate-scale-up" style={{
+            width: '100%', maxWidth: '440px', background: 'white', borderRadius: '16px',
+            boxShadow: '0 25px 50px -12px rgba(220,38,38,0.3)', border: '2px solid #FCA5A5', padding: '24px', textAlign: 'center'
+          }}>
+            <div style={{ fontSize: '48px', marginBottom: '12px' }}>🚨</div>
+            <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#991B1B', margin: '0 0 8px 0' }}>
+              Hour Cap Exceeded!
+            </h3>
+            <p style={{ fontSize: '13.5px', color: '#475569', lineHeight: 1.5, margin: '0 0 16px 0' }}>
+              Cannot allocate successfully. The assigned teaching hours for <strong>{faculty.name}</strong> total 
+              <strong style={{ color: '#DC2626' }}> {capExceededModal.allocated} hours</strong>, which exceeds the mandatory designation cap of <strong>{capExceededModal.cap} hours</strong> by <strong>{capExceededModal.excess} hours</strong>.
+            </p>
+            <div style={{
+              background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px',
+              padding: '12px 16px', marginBottom: '20px', fontSize: '12px', color: '#B91C1C', textAlign: 'left'
+            }}>
+              💡 <strong>System Rule:</strong> Only full utilization up to the cap (or lesser hours) is supported. Please reduce theory or practical hours for one of the subjects to proceed.
+            </div>
+            <button
+              onClick={() => setCapExceededModal({ isOpen: false, allocated: 0, cap: 0, excess: 0 })}
+              style={{
+                width: '100%', padding: '12px', background: '#DC2626', color: 'white',
+                border: 'none', borderRadius: '10px', fontWeight: 800, fontSize: '14px', cursor: 'pointer'
+              }}
+            >
+              Acknowledge & Adjust Hours
+            </button>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

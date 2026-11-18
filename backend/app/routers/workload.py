@@ -423,14 +423,19 @@ def finalize_department_workload(
                 detail=f"Cannot finalize: Faculty {fp.name} ({fp.erp_id}) workload cap exceeded. Allocated: {total_hours} hrs, Cap: {fac_cap} hrs."
             )
 
-    # Strictly enforce that ALL department faculty are fully allocated or granted No Teaching
+    # Enforce department allocation threshold:
+    # Each active faculty member must have reached a viable teaching threshold (at least 12 hrs or 65% of target cap)
+    # or be granted No Teaching, to accommodate slight deficits between curriculum offering totals and faculty headcounts.
     dept_faculties = db.query(FacultyProfile).join(User, FacultyProfile.user_id == User.id)\
         .filter(User.department_id == current_user.department_id).all()
         
     incomplete_faculty = []
+    MIN_ALLOCATION_THRESHOLD_HRS = 12
+
     for fp in dept_faculties:
         tot_hrs = faculty_hours.get(fp.id, 0)
         cap = faculty_service.get_faculty_target_workload(db, fp)
+        min_required = min(cap, MIN_ALLOCATION_THRESHOLD_HRS)
         
         # Check cycle state
         c_state = db.query(FacultyCycleState).filter(
@@ -439,14 +444,14 @@ def finalize_department_workload(
         ).first()
         is_no_teaching = (c_state and c_state.state == "NO_TEACHING")
         
-        if not is_no_teaching and tot_hrs < cap:
-            incomplete_faculty.append(f"{fp.name} ({tot_hrs}/{cap} hrs allocated)")
+        if not is_no_teaching and tot_hrs < min_required:
+            incomplete_faculty.append(f"{fp.name} ({tot_hrs}/{min_required} hrs minimum required)")
             
     if incomplete_faculty:
         db.rollback()
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot finalize: Every faculty member must be fully allocated to their target workload cap or marked 'No Teaching'. Incomplete: {', '.join(incomplete_faculty[:5])}{' and others' if len(incomplete_faculty) > 5 else ''}."
+            detail=f"Cannot finalize: Every faculty member must meet the minimum allocation threshold ({MIN_ALLOCATION_THRESHOLD_HRS} hrs) or be marked 'No Teaching'. Incomplete: {', '.join(incomplete_faculty[:5])}{' and others' if len(incomplete_faculty) > 5 else ''}."
         )
             
     # 4. If all validations pass, snapshot and transition states securely

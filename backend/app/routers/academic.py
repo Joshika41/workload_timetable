@@ -869,16 +869,31 @@ def get_semester_weekly_timetable(
             
             if entries:
                 day_names = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"]
+                
+                # High-performance batch prefetching to eliminate N+1 latency
+                room_ids = {e.room_id for e in entries if e.room_id}
+                fac_ids = {e.faculty_id for e in entries if e.faculty_id}
+                ts_ids = {e.teaching_session_id for e in entries if e.teaching_session_id}
+                
+                room_map = {r.id: r for r in db.query(TimetableRoom).filter(TimetableRoom.id.in_(room_ids)).all()} if room_ids else {}
+                fac_map = {f.id: f for f in db.query(FacultyProfile).filter(FacultyProfile.id.in_(fac_ids)).all()} if fac_ids else {}
+                ts_map = {t.id: t for t in db.query(TeachingSession).filter(TeachingSession.id.in_(ts_ids)).all()} if ts_ids else {}
+                
+                alloc_ids = {ts.allocation_id for ts in ts_map.values() if ts.allocation_id}
+                alloc_map = {a.id: a for a in db.query(SubjectAllocation).filter(SubjectAllocation.id.in_(alloc_ids)).all()} if alloc_ids else {}
+                
+                subj_ids = {a.subject_id for a in alloc_map.values() if a.subject_id}
+                subj_map = {s.id: s for s in db.query(Subject).filter(Subject.id.in_(subj_ids)).all()} if subj_ids else {}
+
                 canonical_schedule = []
                 for e in entries:
-                    room = db.query(TimetableRoom).filter(TimetableRoom.id == e.room_id).first()
-                    fac = db.query(FacultyProfile).filter(FacultyProfile.id == e.faculty_id).first()
-                    ts = db.query(TeachingSession).filter(TeachingSession.id == e.teaching_session_id).first()
-                    sa = db.query(SubjectAllocation).filter(SubjectAllocation.id == ts.allocation_id).first() if ts else None
-                    sub = db.query(Subject).filter(Subject.id == sa.subject_id).first() if sa else None
+                    room = room_map.get(e.room_id)
+                    fac = fac_map.get(e.faculty_id)
+                    ts = ts_map.get(e.teaching_session_id)
+                    sa = alloc_map.get(ts.allocation_id) if ts else None
+                    sub = subj_map.get(sa.subject_id) if sa else None
                     
                     d_name = day_names[e.day_index] if 0 <= e.day_index < len(day_names) else "MONDAY"
-                    # Handle multi-period duration if needed
                     for dur_offset in range(e.duration_in_periods or 1):
                         p_num = e.start_period + dur_offset
                         timing_str = PERIOD_TIMINGS[p_num - 1]["time"] if 1 <= p_num <= len(PERIOD_TIMINGS) else ""
@@ -905,9 +920,11 @@ def get_semester_weekly_timetable(
                     "is_canonical": True,
                     "version_id": tv.id,
                     "version_status": tv.status.value if hasattr(tv.status, 'value') else str(tv.status),
+                    "is_published": (tv.status == TimetableVersionStatusEnum.PUBLISHED) or (getattr(tv.status, 'value', str(tv.status)) == "PUBLISHED"),
                     "programme_id": programme_id,
                     "semester": semester,
                     "section": section,
+                    "section_strength": sec_obj.student_strength if sec_obj else 50,
                     "schedule": canonical_schedule,
                     "days": WEEK_DAYS[:5],
                     "periods": PERIOD_TIMINGS,

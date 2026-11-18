@@ -820,7 +820,7 @@ def get_faculty_timetable_entries(user_id: int, db: Session, semester_type: Opti
     fac = db.query(FacultyProfile).filter(FacultyProfile.user_id == user_id).first()
     faculty_id = fac.id if fac else user_id
 
-    # Filter published entries
+    # Query published entries first
     query = (
         db.query(TimetableEntry)
         .join(TimetableVersion, TimetableEntry.timetable_version_id == TimetableVersion.id)
@@ -842,6 +842,32 @@ def get_faculty_timetable_entries(user_id: int, db: Session, semester_type: Opti
             query = query.filter(AcademicWorkspace.semester_id.in_([2, 4, 6]))
 
     entries = query.order_by(TimetableEntry.day_index.asc(), TimetableEntry.start_period.asc()).all()
+    is_published = len(entries) > 0
+
+    # If no PUBLISHED entries exist yet, fall back to DRAFT or VALIDATED so faculty can preview draft if HOD shares it
+    if not entries:
+        fallback_query = (
+            db.query(TimetableEntry)
+            .join(TimetableVersion, TimetableEntry.timetable_version_id == TimetableVersion.id)
+            .join(TimetableRun, TimetableVersion.run_id == TimetableRun.id)
+            .filter(
+                TimetableEntry.faculty_id == faculty_id,
+                TimetableVersion.status.in_([
+                    TimetableVersionStatusEnum.DRAFT,
+                    TimetableVersionStatusEnum.VALIDATED
+                ])
+            )
+        )
+        if semester_type:
+            fallback_query = fallback_query.join(
+                AcademicWorkspace,
+                TimetableRun.workspace_id == AcademicWorkspace.id
+            )
+            if semester_type == "ODD":
+                fallback_query = fallback_query.filter(AcademicWorkspace.semester_id.in_([1, 3, 5]))
+            elif semester_type == "EVEN":
+                fallback_query = fallback_query.filter(AcademicWorkspace.semester_id.in_([2, 4, 6]))
+        entries = fallback_query.order_by(TimetableEntry.day_index.asc(), TimetableEntry.start_period.asc()).all()
 
     results = []
     for e in entries:
@@ -882,6 +908,7 @@ def get_faculty_timetable_entries(user_id: int, db: Session, semester_type: Opti
     return {
         "user_id": user_id,
         "faculty_name": fac.name if fac else "Faculty",
+        "is_published": is_published,
         "entries": results
     }
 

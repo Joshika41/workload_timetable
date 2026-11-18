@@ -391,12 +391,14 @@ def get_faculty_detail(
         sa = comp.allocation
         if not sa: continue
         subj = sa.subject
+        sem_no = sa.workspace.semester.semester_number if (sa.workspace and sa.workspace.semester) else 1
         allocations.append({
             "subject_id": sa.subject_id,
             "subject_name": subj.course_name if subj else "",
             "subject_code": subj.course_code if subj else "",
             "course_type": subj.category if subj else "CORE",
             "section": sa.section.name if sa.section else "",
+            "semester": sem_no,
             "role": comp.role.value,
             "theory_hours": comp.theory_hours,
             "lab_hours": comp.practical_hours,

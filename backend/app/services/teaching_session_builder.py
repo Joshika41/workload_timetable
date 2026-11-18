@@ -242,23 +242,34 @@ class TeachingSessionBuilder:
                         new_sessions.append(session_rec)
                         seq_idx += 1
 
-        # 7. Identify Elective / Specialized courses and link into SynchronizedGroups
-        # When a section has multiple elective subjects with the same duration, group them.
-        # Lab components must not be synchronized across >2 electives in parallel as physical lab rooms are limited.
-        elective_sessions_by_sec = defaultdict(list)
+        # 7. Identify Parallel Synchronized Groups (Electives & Languages)
+        # When a section offers parallel student choice courses (e.g. Tamil/Hindi/French, or Electives 1-4),
+        # these must run concurrently at the exact same day & period in different rooms.
+        parallel_sessions_by_sec = defaultdict(list)
         for s in new_sessions:
-            if s.teaching_type != "THEORY":
-                continue
             subj = self.db.query(Subject).filter(Subject.id == s.subject_id).first()
-            if subj and subj.category in ["ELECTIVE", "MINOR", "CDC", "MULTIDISCIPLINARY"]:
-                elective_sessions_by_sec[(s.section_id, s.duration_in_periods, s.session_sequence)].append(s)
+            if not subj:
+                continue
+            is_language = subj.course_code.startswith(('ULT', 'ULH', 'ULF')) or subj.category == 'LANGUAGE'
+            is_elective = subj.category in ["ELECTIVE", "MINOR", "CDC", "MULTIDISCIPLINARY"]
+            
+            if is_language:
+                # Group language theory sessions across the section so all languages commence at the exact same hour
+                if s.teaching_type == "THEORY":
+                    parallel_sessions_by_sec[("LANGUAGE", s.section_id, s.teaching_type, s.duration_in_periods, s.session_sequence)].append(s)
+            elif is_elective:
+                # For electives, synchronize theory sessions across the section
+                if s.teaching_type == "THEORY":
+                    parallel_sessions_by_sec[("ELECTIVE", s.section_id, s.teaching_type, s.duration_in_periods, s.session_sequence)].append(s)
 
-        for (sec_id, dur, seq), group in elective_sessions_by_sec.items():
+        for (grp_type, sec_id, t_type, dur, seq), group in parallel_sessions_by_sec.items():
             if len(group) > 1:
-                # Create a synchronized group record
+                # If elective labs, ensure group doesn't exceed 2 to prevent lab starvation
+                if grp_type == "ELECTIVE_LAB" and len(group) > 2:
+                    continue
                 sync_grp = SynchronizedGroup(
-                    group_type="ELECTIVE",
-                    description=f"Parallel Elective Block for Section {sec_id} Sequence {seq}"
+                    group_type="LANGUAGE" if grp_type == "LANGUAGE" else "ELECTIVE",
+                    description=f"Parallel {grp_type} Block for Section {sec_id} ({t_type} {dur}h Seq {seq})"
                 )
                 self.db.add(sync_grp)
                 self.db.flush()
@@ -267,8 +278,8 @@ class TeachingSessionBuilder:
 
         # 8. Persistence with idempotency in a single transaction
         try:
-            # Check if any existing sessions are already locked in timetable runs or entries
-            from app.models.timetable import TimetableEntry
+            # Check if any existing sessions are already locked in published timetable runs or entries
+            from app.models.timetable import TimetableEntry, TimetableVersion, TimetableVersionStatusEnum
             existing_sessions = (
                 self.db.query(TeachingSession)
                 .filter(TeachingSession.workspace_id == workspace_id)
@@ -277,14 +288,34 @@ class TeachingSessionBuilder:
             existing_session_ids = [es.id for es in existing_sessions]
 
             if existing_session_ids:
-                referenced_entry = (
+                # Only lock if already part of a PUBLISHED official timetable version
+                published_entry = (
                     self.db.query(TimetableEntry)
-                    .filter(TimetableEntry.teaching_session_id.in_(existing_session_ids))
+                    .join(TimetableVersion, TimetableEntry.timetable_version_id == TimetableVersion.id)
+                    .filter(
+                        TimetableEntry.teaching_session_id.in_(existing_session_ids),
+                        TimetableVersion.status == TimetableVersionStatusEnum.PUBLISHED
+                    )
                     .first()
                 )
-                if referenced_entry:
-                    # Sessions already synthesized and referenced by a version; return existing active sessions
+                if published_entry:
+                    # Sessions already synthesized and locked by official published timetable
                     return existing_sessions
+
+                # For draft sessions or previous draft runs, delete draft timetable entries and existing sessions
+                draft_entries = (
+                    self.db.query(TimetableEntry)
+                    .filter(TimetableEntry.teaching_session_id.in_(existing_session_ids))
+                    .all()
+                )
+                for de in draft_entries:
+                    self.db.delete(de)
+                self.db.flush()
+
+                # Clean up existing un-published sessions
+                for es in existing_sessions:
+                    self.db.delete(es)
+                self.db.flush()
 
                 for es in existing_sessions:
                     self.db.delete(es)

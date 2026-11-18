@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { timetableApi, IS_DEMO_MODE } from '@/api/timetable';
+import { academicApi } from '@/api/index';
 import { TimetableEntry } from '@/types/timetable';
 import { useAuth } from '@/lib/auth';
 import { toast } from 'sonner';
@@ -25,29 +26,43 @@ const PERIOD_COLUMNS = [
 export default function FacultyTimetable() {
   const { session } = useAuth();
   const ctx = session?.context;
+  const deptId = ctx?.departmentId || 1;
 
   const [loading, setLoading] = useState(false);
   const [semesterType, setSemesterType] = useState<'ODD' | 'EVEN'>(
     (ctx?.semesterType as 'ODD' | 'EVEN') || 'ODD'
   );
 
-  // In demo mode, faculty can toggle which faculty identity to preview
-  const demoFacultyList = [
-    { name: 'Dr. C. Sathish Kumar', role: 'Associate Professor' },
-    { name: 'Dr. R. Renuga Devi', role: 'Professor & HOD' },
-    { name: 'Dr. R. Sivasankari', role: 'Assistant Professor' },
-    { name: 'Dr. K. Kalaiselvi', role: 'Professor & HOD' },
-    { name: 'Dr. J. Dhilipan', role: 'Professor & Vice Principal' },
-    { name: 'Dr. K. Kottaisamy', role: 'Assistant Professor' },
-  ];
-
-  const [selectedDemoFaculty, setSelectedDemoFaculty] = useState<string>(
-    session?.name && demoFacultyList.some((f) => f.name.toLowerCase().includes(session.name.toLowerCase()))
-      ? demoFacultyList.find((f) => f.name.toLowerCase().includes(session.name.toLowerCase()))!.name
-      : 'Dr. C. Sathish Kumar'
+  // Dynamic department faculty list
+  const [facultyList, setFacultyList] = useState<Array<{ id: number; name: string; designation?: string; user_id?: number }>>([]);
+  const [selectedFacultyUserId, setSelectedFacultyUserId] = useState<number | undefined>(
+    session?.userId ? Number(session.userId) : undefined
   );
+  const [selectedFacultyName, setSelectedFacultyName] = useState<string>(session?.name || '');
+
+  // Load active departmental faculty members
+  useEffect(() => {
+    academicApi.getFacultyList(deptId)
+      .then((facs: any[]) => {
+        if (facs && facs.length > 0) {
+          const sorted = [...facs].sort((a, b) => a.name.localeCompare(b.name));
+          setFacultyList(sorted);
+          if (!selectedFacultyUserId) {
+            setSelectedFacultyUserId(sorted[0].user_id || sorted[0].id);
+            setSelectedFacultyName(sorted[0].name);
+          } else {
+            const current = sorted.find(f => (f.user_id || f.id) === selectedFacultyUserId);
+            if (current) setSelectedFacultyName(current.name);
+          }
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load department faculty for timetable:", err);
+      });
+  }, [deptId]);
 
   const [entries, setEntries] = useState<TimetableEntry[]>([]);
+  const [isPublished, setIsPublished] = useState<boolean>(true);
 
   useEffect(() => {
     const loadFacultySchedule = async () => {
@@ -55,15 +70,16 @@ export default function FacultyTimetable() {
       try {
         if (IS_DEMO_MODE) {
           const data = await timetableApi.getTimetable('FLABS-MCA-SEM', undefined, { semesterType });
-          // Filter strictly from the shared canonical timetable dataset for this faculty member
           const myEntries = (data.entries || []).filter((e) =>
-            e.faculty.toLowerCase().includes(selectedDemoFaculty.toLowerCase())
+            e.faculty.toLowerCase().includes(selectedFacultyName.toLowerCase())
           );
           setEntries(myEntries);
+          setIsPublished(true);
         } else {
-          // LIVE MODE: Query real published timetable records from PostgreSQL for current authenticated faculty
-          const data = await timetableApi.getFacultySchedule(semesterType);
+          // LIVE MODE: Query real timetable records for selected faculty user ID
+          const data = await timetableApi.getFacultySchedule(semesterType, selectedFacultyUserId);
           setEntries(data.entries || []);
+          setIsPublished(data.is_published ?? true);
         }
       } catch (e) {
         toast.error('Failed to load faculty timetable');
@@ -72,7 +88,7 @@ export default function FacultyTimetable() {
       }
     };
     loadFacultySchedule();
-  }, [selectedDemoFaculty, semesterType]);
+  }, [selectedFacultyUserId, selectedFacultyName, semesterType]);
 
   // Build Day -> Period grid
   const grid: Record<number, Record<number, TimetableEntry>> = {};
@@ -172,14 +188,23 @@ export default function FacultyTimetable() {
               <span
                 className="chip"
                 style={{
-                  background: semesterType === 'ODD' ? '#EFF6FF' : '#F0FDF4',
-                  color: semesterType === 'ODD' ? '#1D4ED8' : '#15803D',
+                  background: isPublished ? '#F0FDF4' : '#FFFBEB',
+                  color: isPublished ? '#15803D' : '#B45309',
+                  border: isPublished ? '1px solid #BBF7D0' : '1px solid #FDE68A',
                   fontWeight: 700,
+                  fontSize: '11px',
+                  padding: '3px 8px',
+                  borderRadius: '12px'
                 }}
               >
-                {semesterType} Term ({semesterType === 'ODD' ? 'Sem 1' : 'Sem 2'})
+                {isPublished ? '● OFFICIAL PUBLISHED' : '▲ DRAFT SCHEDULE'}
               </span>
             </div>
+            {!isPublished && (
+              <p style={{ fontSize: '12px', color: '#B45309', marginTop: '4px', fontWeight: 500 }}>
+                ⚠️ The HOD has generated a draft schedule which has not yet been officially published. Slot timings may be refined.
+              </p>
+            )}
             <p style={{ fontSize: '13px', color: '#64748B', marginTop: '4px', margin: 0 }}>
               Individual teaching schedule for academic year {ctx?.academicYear || '2026-27'}.
             </p>
@@ -263,14 +288,19 @@ export default function FacultyTimetable() {
             </div>
           </div>
 
-          {/* Demo Faculty Selector */}
+          {/* Faculty Selector */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>
-              Preview Faculty Schedule:
+              Select Faculty Schedule:
             </span>
             <select
-              value={selectedDemoFaculty}
-              onChange={(e) => setSelectedDemoFaculty(e.target.value)}
+              value={selectedFacultyUserId || ''}
+              onChange={(e) => {
+                const uid = Number(e.target.value);
+                setSelectedFacultyUserId(uid);
+                const found = facultyList.find(f => (f.user_id || f.id) === uid);
+                if (found) setSelectedFacultyName(found.name);
+              }}
               style={{
                 padding: '6px 12px',
                 borderRadius: '6px',
@@ -281,9 +311,9 @@ export default function FacultyTimetable() {
                 background: 'white',
               }}
             >
-              {demoFacultyList.map((f) => (
-                <option key={f.name} value={f.name}>
-                  {f.name} ({f.role})
+              {facultyList.map((f) => (
+                <option key={f.user_id || f.id} value={f.user_id || f.id}>
+                  {f.name} {f.designation ? `(${f.designation})` : ''}
                 </option>
               ))}
             </select>
@@ -302,7 +332,7 @@ export default function FacultyTimetable() {
           <div style={{ fontSize: '36px', marginBottom: '8px' }}>☕</div>
           <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>No Teaching Sessions</h3>
           <p style={{ fontSize: '13px' }}>
-            {selectedDemoFaculty} has no scheduled teaching slots in the {semesterType} semester fixture.
+            {selectedFacultyName || 'This faculty member'} has no scheduled teaching slots in the {semesterType} semester fixture.
           </p>
         </div>
       ) : (

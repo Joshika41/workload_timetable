@@ -186,6 +186,7 @@ def get_hod_faculty_list(
             "designation": p.designation,
             "department": dept_name,
             "institution": inst_name,
+            "assigned_shift": getattr(p, "assigned_shift", "SHIFT_1") or "SHIFT_1",
             "preference_status": pref_status,
             "allocation_status": alloc_status
         })
@@ -195,19 +196,23 @@ def get_hod_faculty_list(
 def get_faculty_list(
     department_id: Optional[int] = Query(None),
     workspace_id: Optional[str] = Query(None),
+    include_all: bool = Query(False, description="Include all faculty across the institution for cross-department borrowing"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Return faculty profiles, optionally filtered by department_id."""
+    """Return faculty profiles, optionally filtered by department_id or all institution faculty."""
     query = db.query(FacultyProfile).join(User, FacultyProfile.user_id == User.id)
 
-    if department_id:
-        query = query.filter(User.department_id == department_id)
+    if include_all:
+        # Cross-department borrowing: allow any faculty in this institution
+        pass
+    elif department_id:
+        query = query.filter(FacultyProfile.home_department_id == department_id)
     else:
         # Default: same dept as requester
-        query = query.filter(User.department_id == current_user.department_id)
+        query = query.filter(FacultyProfile.home_department_id == current_user.department_id)
 
-    profiles = query.all()
+    profiles = query.order_by(FacultyProfile.name).all()
     result = []
     
     from app.models.domain import FacultyCycleState
@@ -216,6 +221,9 @@ def get_faculty_list(
         states = db.query(FacultyCycleState).filter(FacultyCycleState.workspace_id == workspace_id).all()
         cycle_states = {s.faculty_id: s.state for s in states}
 
+    # Pre-fetch department names
+    depts = {d.id: d.name for d in db.query(Department).all()}
+
     for p in profiles:
         result.append({
             "id": p.id,
@@ -223,7 +231,63 @@ def get_faculty_list(
             "erp_id": p.erp_id,
             "designation": p.designation,
             "user_id": p.user_id,
+            "home_department_id": p.home_department_id,
+            "home_department_name": depts.get(p.home_department_id, ""),
+            "assigned_shift": getattr(p, "assigned_shift", "SHIFT_1") or "SHIFT_1",
             "cycle_state": cycle_states.get(p.id, "PENDING")
+        })
+    return result
+
+@router.patch("/{faculty_id}/shift")
+def update_faculty_shift(
+    faculty_id: int,
+    shift: str = Query(..., description="SHIFT_1, SHIFT_2, or FLEXIBLE"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role([RoleEnum.HOD.value, RoleEnum.ERP_COORDINATOR.value, RoleEnum.MASTER_ADMIN.value]))
+):
+    """Allow Shift-1 HOD to assign shift (SHIFT_1, SHIFT_2, FLEXIBLE) to faculty."""
+    valid_shifts = ["SHIFT_1", "SHIFT_2", "FLEXIBLE"]
+    target_shift = shift.upper()
+    if target_shift not in valid_shifts:
+        raise HTTPException(status_code=400, detail=f"Invalid shift. Must be one of {valid_shifts}")
+    
+    fac = db.query(FacultyProfile).filter(FacultyProfile.id == faculty_id).first()
+    if not fac:
+        raise HTTPException(status_code=404, detail="Faculty profile not found")
+        
+    fac.assigned_shift = target_shift
+    db.commit()
+    db.refresh(fac)
+    return {"status": "success", "faculty_id": fac.id, "assigned_shift": fac.assigned_shift}
+
+@router.get("/departments-roster")
+def get_all_departments_roster(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Return all departments and their faculty counts for cross-department allocation/borrowing."""
+    depts = db.query(Department).order_by(Department.name).all()
+    profiles = db.query(FacultyProfile).all()
+    
+    from collections import defaultdict
+    fac_by_dept = defaultdict(list)
+    for p in profiles:
+        fac_by_dept[p.home_department_id].append({
+            "id": p.id,
+            "name": p.name,
+            "erp_id": p.erp_id,
+            "designation": p.designation,
+            "assigned_shift": getattr(p, "assigned_shift", "SHIFT_1") or "SHIFT_1",
+            "target_workload": p.target_workload
+        })
+        
+    result = []
+    for d in depts:
+        result.append({
+            "id": d.id,
+            "name": d.name,
+            "faculty_count": len(fac_by_dept[d.id]),
+            "faculty": fac_by_dept[d.id]
         })
     return result
 

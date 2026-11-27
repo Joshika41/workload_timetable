@@ -305,6 +305,7 @@ export default function HODHome() {
                 <th style={thStyle}>Faculty Name</th>
                 <th style={thStyle}>Employee ID</th>
                 <th style={thStyle}>Designation</th>
+                <th style={thStyle}>Assigned Shift</th>
                 <th style={thStyle}>Department</th>
                 <th style={thStyle}>Preference Status</th>
                 <th style={thStyle}>Allocation Status</th>
@@ -321,6 +322,31 @@ export default function HODHome() {
                   <td style={{ ...tdStyle, fontWeight: 700, color: '#0F172A' }}>{f.name}</td>
                   <td style={{ ...tdStyle, fontFamily: 'monospace', color: '#475569' }}>{f.erp_id}</td>
                   <td style={tdStyle}>{f.designation}</td>
+                  <td style={tdStyle}>
+                    <select
+                      value={f.assigned_shift || 'SHIFT_1'}
+                      onChange={async (e) => {
+                        const newShift = e.target.value;
+                        try {
+                          await apiClient.patch(`/faculty/${f.faculty_id}/shift`, null, { params: { shift: newShift } });
+                          toast.success(`Updated ${f.name}'s shift to ${newShift}!`);
+                          setFaculty(prev => prev.map(item => item.faculty_id === f.faculty_id ? { ...item, assigned_shift: newShift } : item));
+                        } catch (err: any) {
+                          toast.error(err.response?.data?.detail || 'Failed to update shift.');
+                        }
+                      }}
+                      style={{
+                        padding: '4px 8px', borderRadius: '6px', fontWeight: 700, fontSize: '11px',
+                        background: (f.assigned_shift === 'SHIFT_2') ? '#FEF3C7' : (f.assigned_shift === 'FLEXIBLE') ? '#E0E7FF' : '#DCFCE7',
+                        color: (f.assigned_shift === 'SHIFT_2') ? '#92400E' : (f.assigned_shift === 'FLEXIBLE') ? '#3730A3' : '#166534',
+                        border: '1px solid #CBD5E1', cursor: 'pointer'
+                      }}
+                    >
+                      <option value="SHIFT_1">☀️ Shift 1 (Morning)</option>
+                      <option value="SHIFT_2">🌙 Shift 2 (Evening)</option>
+                      <option value="FLEXIBLE">🔄 Flexible / Both</option>
+                    </select>
+                  </td>
                   <td style={tdStyle}>{f.department}</td>
                   <td style={tdStyle}>
                     <StatusChip status={f.preference_status} />

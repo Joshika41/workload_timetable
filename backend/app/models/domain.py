@@ -98,6 +98,7 @@ class FacultyProfile(Base):
     seniority_index = Column(Integer, default=999)
     target_workload = Column(Integer, default=18)
     campus_work_hours = Column(Integer, default=0)
+    assigned_shift = Column(String, default="SHIFT_1") # SHIFT_1, SHIFT_2, FLEXIBLE
     
     user = relationship("User", back_populates="faculty_profile")
     home_department = relationship("Department")

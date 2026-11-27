@@ -11,6 +11,8 @@ interface Faculty {
   designation: string;
   cycle_state?: string;
   submission?: any;
+  home_department_name?: string;
+  assigned_shift?: string;
 }
 
 interface AllocationFormData {
@@ -34,6 +36,7 @@ export default function PreferenceManagement({ workspaceId, wsInfo, onRefresh }:
   const [subjects, setSubjects] = useState<any[]>([]);
   const [selectedFaculty, setSelectedFaculty] = useState<Faculty | null>(null);
   const [filter, setFilter] = useState<'all' | 'submitted' | 'pending'>('all');
+  const [includeAllFaculty, setIncludeAllFaculty] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedAllocForm, setExpandedAllocForm] = useState<number | null>(null);
   const [allocForms, setAllocForms] = useState<Record<number, AllocationFormData>>({});
@@ -46,7 +49,7 @@ export default function PreferenceManagement({ workspaceId, wsInfo, onRefresh }:
     setIsLoading(true);
     try {
       const [subsRes, prefsRes, subjectsRes] = await Promise.all([
-        apiClient.get(`/faculty`, { params: { workspace_id: workspaceId } })
+        apiClient.get(`/faculty`, { params: { workspace_id: workspaceId, include_all: includeAllFaculty } })
           .catch(() => ({ data: [] })),
         preferencesApi.getAllPreferences(workspaceId),
         academicApi.getSubjects(workspaceId).catch(() => []),
@@ -71,7 +74,9 @@ export default function PreferenceManagement({ workspaceId, wsInfo, onRefresh }:
           name: fac.name,
           erp_id: fac.erp_id || 'N/A',
           designation: fac.designation || '',
-          cycle_state: fac.cycle_state || 'PENDING'
+          cycle_state: fac.cycle_state || 'PENDING',
+          home_department_name: fac.home_department_name || '',
+          assigned_shift: fac.assigned_shift || 'SHIFT_1'
         };
       });
 
@@ -91,7 +96,7 @@ export default function PreferenceManagement({ workspaceId, wsInfo, onRefresh }:
     } finally {
       setIsLoading(false);
     }
-  }, [workspaceId, wsInfo]);
+  }, [workspaceId, wsInfo, includeAllFaculty]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -228,8 +233,28 @@ export default function PreferenceManagement({ workspaceId, wsInfo, onRefresh }:
         {/* LEFT: Faculty List */}
         <div className="split-panel-left">
           <div style={{ padding: '12px 14px', borderBottom: '1px solid #E2E8F0' }}>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Faculty ({displayFaculty.length})
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                Faculty ({displayFaculty.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => setIncludeAllFaculty(!includeAllFaculty)}
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '3px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid',
+                  borderColor: includeAllFaculty ? '#2563EB' : '#CBD5E1',
+                  background: includeAllFaculty ? '#EFF6FF' : '#FFFFFF',
+                  color: includeAllFaculty ? '#1D4ED8' : '#475569',
+                  cursor: 'pointer'
+                }}
+                title="Toggle between own department faculty and all institution faculty for cross-department allocation"
+              >
+                {includeAllFaculty ? '🌐 All Institution' : '🏢 Dept Only'}
+              </button>
             </div>
             {filter !== 'all' && (
               <button onClick={() => setFilter('all')} style={{ fontSize: '11px', color: '#002147', fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', marginTop: '4px' }}>
@@ -274,6 +299,7 @@ export default function PreferenceManagement({ workspaceId, wsInfo, onRefresh }:
                       </div>
                       <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
                         {fac.designation || 'Faculty'} · {fac.erp_id}
+                        {fac.home_department_name && <span style={{ color: '#2563EB', fontWeight: 600 }}> · {fac.home_department_name}</span>}
                       </div>
                       <span className={`chip ${chipClass}`} style={{ marginTop: '4px', display: 'inline-flex' }}>
                         {state === 'ALLOCATED' ? '✅ Allocated' : state === 'NO_TEACHING' ? '🔕 No Teaching' : fac.submission?.status === 'SUBMITTED' ? '📩 Submitted' : '⏳ Pending'}

@@ -248,6 +248,20 @@ class KairosTimetableAdapter:
                 slot = erp_period_to_slot(ra.period_number)
                 room_blackouts.add((str(ra.room_id), day_str, slot))
 
+        # Faculty shift boundaries
+        for f_id in faculty_ids:
+            fac = self.db.query(FacultyProfile).filter(FacultyProfile.id == f_id).first()
+            if fac and getattr(fac, "assigned_shift", None) == "SHIFT_2":
+                # Shift 2 faculty cannot teach in morning periods 0..3 (Periods 1..4)
+                for day_str in ["Mo", "Tu", "We", "Th", "Fr"]:
+                    for morning_slot in range(0, 4):
+                        instr_blackouts.add((str(f_id), day_str, morning_slot))
+            elif fac and getattr(fac, "assigned_shift", None) == "SHIFT_1":
+                # Shift 1 faculty cannot teach in late evening periods 6..11 (Periods 7..12)
+                for day_str in ["Mo", "Tu", "We", "Th", "Fr"]:
+                    for evening_slot in range(6, 12):
+                        instr_blackouts.add((str(f_id), day_str, evening_slot))
+
         # Check existing active timetable reservations in omitted workspaces
         if respect_existing_reservations:
             # Look for existing entries for these faculty members in versions from other workspaces

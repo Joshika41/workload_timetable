@@ -226,6 +226,33 @@ export default function HODSubjects() {
     fetchCurriculum(selectedSemester);
   }, [deptId, selectedSemester]);
 
+  // Save Capacity
+  const handleSaveCapacity = async () => {
+    setIsSavingCapacity(true);
+    try {
+      await academicApi.saveDepartmentCapacity({
+        department_id: deptId,
+        total_classrooms: Number(capacity.total_classrooms),
+        classroom_capacity: Number(capacity.classroom_capacity),
+        total_labs: Number(capacity.total_labs),
+        lab_capacity: Number(capacity.lab_capacity),
+      });
+      toast.success("Department Infrastructure & Seating Capacity updated successfully!");
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.response?.data?.detail || "Failed to save seating capacity.");
+    } finally {
+      setIsSavingCapacity(false);
+    }
+  };
+
+  // Toggle individual course
+  const handleToggleCourse = (offeringId: number) => {
+    setSubjects(prev =>
+      prev.map(s => (s.offering_id === offeringId ? { ...s, is_offered: !s.is_offered } : s))
+    );
+  };
+
   // Batch toggle all in current view
   const handleSelectAll = (selectState: boolean) => {
           setSubjects(prev => prev.map(s => ({ ...s, is_offered: selectState })));

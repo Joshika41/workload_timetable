@@ -48,7 +48,7 @@ interface TimetableSlot {
   is_lab: boolean;
 }
 
-const PERIOD_TIMINGS = [
+const PERIOD_TIMINGS_6 = [
   { period: 1, time: "08:00 - 08:45" },
   { period: 2, time: "08:45 - 09:30" },
   { period: 3, time: "09:30 - 10:15" },
@@ -56,6 +56,23 @@ const PERIOD_TIMINGS = [
   { period: 5, time: "11:15 - 12:00" },
   { period: 6, time: "12:00 - 12:45" },
 ];
+
+const PERIOD_TIMINGS_12 = [
+  { period: 1, time: "08:00 - 08:45" },
+  { period: 2, time: "08:45 - 09:30" },
+  { period: 3, time: "09:30 - 10:15" },
+  { period: 4, time: "10:30 - 11:15" },
+  { period: 5, time: "11:15 - 12:00" },
+  { period: 6, time: "12:00 - 12:45" },
+  { period: 7, time: "12:45 - 01:30" },
+  { period: 8, time: "01:30 - 02:15" },
+  { period: 9, time: "02:30 - 03:15" },
+  { period: 10, time: "03:15 - 04:00" },
+  { period: 11, time: "04:00 - 04:45" },
+  { period: 12, time: "04:45 - 05:30" },
+];
+
+const PERIOD_TIMINGS = PERIOD_TIMINGS_12;
 
 const WEEK_DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 
@@ -111,7 +128,8 @@ export default function HODSubjects() {
   const [canonicalRooms, setCanonicalRooms] = useState<string[]>([]);
   const [canonicalRoomsData, setCanonicalRoomsData] = useState<any[]>([]);
   const [timetableSection, setTimetableSection] = useState<string>('A');
-  const [timetableFormat, setTimetableFormat] = useState<'SHEET' | 'MATRIX'>('SHEET');
+  const [timetableFormat, setTimetableFormat] = useState<'SHEET' | 'MATRIX'>('MATRIX');
+  const [gridMode, setGridMode] = useState<'6_PERIOD' | '12_PERIOD'>(deptId === 1 || deptId === 3 ? '12_PERIOD' : '6_PERIOD');
   const [previewDisclaimer, setPreviewDisclaimer] = useState<string | null>(null);
   const [previewBlockers, setPreviewBlockers] = useState<string[]>([]);
   const [isProvisionalPreview, setIsProvisionalPreview] = useState<boolean>(false);
@@ -1239,40 +1257,79 @@ export default function HODSubjects() {
                   alignItems: 'center',
                   gap: '12px'
                 }}>
-                  {/* View Mode Toggle: Day Sheets vs Full Matrix */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>Format:</span>
-                    <div style={{ display: 'flex', background: '#E2E8F0', borderRadius: '8px', padding: '3px' }}>
-                      <button
-                        onClick={() => setTimetableFormat('SHEET')}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: '6px',
-                          border: 'none',
-                          fontWeight: 700,
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                          background: timetableFormat === 'SHEET' ? '#002147' : 'transparent',
-                          color: timetableFormat === 'SHEET' ? 'white' : '#64748B'
-                        }}
-                      >
-                        📑 Day Sheets (Excel Format)
-                      </button>
-                      <button
-                        onClick={() => setTimetableFormat('MATRIX')}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: '6px',
-                          border: 'none',
-                          fontWeight: 700,
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                          background: timetableFormat === 'MATRIX' ? '#002147' : 'transparent',
-                          color: timetableFormat === 'MATRIX' ? 'white' : '#64748B'
-                        }}
-                      >
-                        📅 Full Week Matrix
-                      </button>
+                  {/* View Mode Toggle: Day Sheets vs Full Matrix and 6-Period vs 12-Period Extended Grid */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>Format:</span>
+                      <div style={{ display: 'flex', background: '#E2E8F0', borderRadius: '8px', padding: '3px' }}>
+                        <button
+                          onClick={() => setTimetableFormat('SHEET')}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            border: 'none',
+                            fontWeight: 700,
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            background: timetableFormat === 'SHEET' ? '#002147' : 'transparent',
+                            color: timetableFormat === 'SHEET' ? 'white' : '#64748B'
+                          }}
+                        >
+                          📑 Day Sheets (Excel Format)
+                        </button>
+                        <button
+                          onClick={() => setTimetableFormat('MATRIX')}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            border: 'none',
+                            fontWeight: 700,
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            background: timetableFormat === 'MATRIX' ? '#002147' : 'transparent',
+                            color: timetableFormat === 'MATRIX' ? 'white' : '#64748B'
+                          }}
+                        >
+                          📅 Full Week Matrix
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 12-Period Extended Grid Toggle */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>Grid Scope:</span>
+                      <div style={{ display: 'flex', background: '#E2E8F0', borderRadius: '8px', padding: '3px' }}>
+                        <button
+                          onClick={() => setGridMode('6_PERIOD')}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            border: 'none',
+                            fontWeight: 700,
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            background: gridMode === '6_PERIOD' ? '#002147' : 'transparent',
+                            color: gridMode === '6_PERIOD' ? 'white' : '#64748B'
+                          }}
+                        >
+                          Standard (6 Periods)
+                        </button>
+                        <button
+                          onClick={() => setGridMode('12_PERIOD')}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            border: 'none',
+                            fontWeight: 700,
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            background: gridMode === '12_PERIOD' ? '#2563EB' : 'transparent',
+                            color: gridMode === '12_PERIOD' ? 'white' : '#64748B'
+                          }}
+                        >
+                          ⚡ 12-Period Extended Grid
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -1834,8 +1891,8 @@ export default function HODSubjects() {
                           <thead>
                             <tr style={{ background: '#002147', color: 'white', fontWeight: 800 }}>
                               <th style={{ width: '120px', padding: '12px 14px', textAlign: 'left', color: '#FFFFFF', background: '#002147' }}>DAY</th>
-                              {PERIOD_TIMINGS.slice(0, 3).map(p => (
-                                <th key={p.period} style={{ padding: '12px 10px', minWidth: '150px', background: '#002147', color: '#FFFFFF' }}>
+                              {(gridMode === '12_PERIOD' ? PERIOD_TIMINGS_12 : PERIOD_TIMINGS_6).slice(0, 3).map(p => (
+                                <th key={p.period} style={{ padding: '12px 10px', minWidth: '130px', background: '#002147', color: '#FFFFFF' }}>
                                   <div style={{ fontSize: '13px', fontWeight: 800, color: '#FFFFFF' }}>Period {p.period}</div>
                                   <div style={{ fontSize: '11px', color: '#FCD34D', fontWeight: 700, marginTop: '3px', letterSpacing: '0.3px' }}>
                                     {p.time}
@@ -1847,9 +1904,25 @@ export default function HODSubjects() {
                                 <div style={{ fontSize: '12px', fontWeight: 800 }}>☕ BREAK</div>
                                 <div style={{ fontSize: '10px', color: '#FDE68A', fontWeight: 700, marginTop: '3px' }}>10:15 - 10:30</div>
                               </th>
-                              {PERIOD_TIMINGS.slice(3).map(p => (
-                                <th key={p.period} style={{ padding: '12px 10px', minWidth: '150px', background: '#002147', color: '#FFFFFF' }}>
+                              {(gridMode === '12_PERIOD' ? PERIOD_TIMINGS_12.slice(3, 6) : PERIOD_TIMINGS_6.slice(3)).map(p => (
+                                <th key={p.period} style={{ padding: '12px 10px', minWidth: '130px', background: '#002147', color: '#FFFFFF' }}>
                                   <div style={{ fontSize: '13px', fontWeight: 800, color: '#FFFFFF' }}>Period {p.period}</div>
+                                  <div style={{ fontSize: '11px', color: '#FCD34D', fontWeight: 700, marginTop: '3px', letterSpacing: '0.3px' }}>
+                                    {p.time}
+                                  </div>
+                                </th>
+                              ))}
+                              {/* LUNCH BREAK FOR 12-PERIOD GRID */}
+                              {gridMode === '12_PERIOD' && (
+                                <th style={{ width: '85px', padding: '12px 6px', background: '#0A2540', color: '#FCD34D' }}>
+                                  <div style={{ fontSize: '12px', fontWeight: 800 }}>🍽️ LUNCH</div>
+                                  <div style={{ fontSize: '10px', color: '#FDE68A', fontWeight: 700, marginTop: '3px' }}>12:45 - 01:30</div>
+                                </th>
+                              )}
+                              {/* AFTERNOON PERIODS 7 TO 12 */}
+                              {gridMode === '12_PERIOD' && PERIOD_TIMINGS_12.slice(6).map(p => (
+                                <th key={p.period} style={{ padding: '12px 10px', minWidth: '130px', background: '#1E293B', color: '#FFFFFF' }}>
+                                  <div style={{ fontSize: '13px', fontWeight: 800, color: '#93C5FD' }}>Period {p.period}</div>
                                   <div style={{ fontSize: '11px', color: '#FCD34D', fontWeight: 700, marginTop: '3px', letterSpacing: '0.3px' }}>
                                     {p.time}
                                   </div>
@@ -1986,8 +2059,8 @@ export default function HODSubjects() {
                                     TEA BREAK
                                   </td>
 
-                                  {/* Periods 4 to 6 */}
-                                  {PERIOD_TIMINGS.slice(3).map(p => {
+                                  {/* Morning Periods 4 to 6 */}
+                                  {(gridMode === '12_PERIOD' ? PERIOD_TIMINGS_12.slice(3, 6) : PERIOD_TIMINGS_6.slice(3)).map(p => {
                                     const cellSlots = slots.filter(s => s.period === p.period);
                                     const isSelectedForSwap = swapSelectedCell?.day === day && swapSelectedCell?.period === p.period;
 
@@ -2088,6 +2161,83 @@ export default function HODSubjects() {
                                             </div>
                                           </div>
                                         )}
+                                      </td>
+                                    );
+                                  })}
+
+                                  {/* LUNCH BREAK FOR 12-PERIOD GRID */}
+                                  {gridMode === '12_PERIOD' && (
+                                    <td style={{
+                                      padding: '10px 4px',
+                                      borderRight: '1px solid #E2E8F0',
+                                      background: '#F1F5F9',
+                                      color: '#94A3B8',
+                                      fontSize: '10px',
+                                      fontWeight: 700,
+                                      letterSpacing: '1px'
+                                    }}>
+                                      LUNCH
+                                    </td>
+                                  )}
+
+                                  {/* Afternoon Periods 7 to 12 */}
+                                  {gridMode === '12_PERIOD' && PERIOD_TIMINGS_12.slice(6).map(p => {
+                                    const cellSlots = slots.filter(s => s.period === p.period);
+                                    const isSelectedForSwap = swapSelectedCell?.day === day && swapSelectedCell?.period === p.period;
+
+                                    if (cellSlots.length === 0) {
+                                      return (
+                                        <td key={p.period} style={{ padding: '10px', borderRight: '1px solid #E2E8F0', color: '#CBD5E1', fontSize: '12px', background: '#FAFAFA' }}>
+                                          — Free —
+                                        </td>
+                                      );
+                                    }
+
+                                    const isAnyLab = cellSlots.some(s => s.is_lab || s.room?.toLowerCase().includes('lab'));
+
+                                    return (
+                                      <td
+                                        key={p.period}
+                                        onClick={() => handleCellClick(cellSlots, day, p.period)}
+                                        style={{
+                                          padding: '6px 4px',
+                                          borderRight: '1px solid #E2E8F0',
+                                          background: isSelectedForSwap
+                                            ? 'rgba(201,168,76,0.25)'
+                                            : isAnyLab
+                                              ? '#F0FDF4'
+                                              : '#FFFFFF',
+                                          border: isSelectedForSwap ? '2px solid #C9A84C' : undefined,
+                                          cursor: 'pointer',
+                                          transition: 'background 0.15s',
+                                          verticalAlign: 'middle',
+                                          height: '76px',
+                                        }}
+                                        title={isSwapMode ? "Click to swap this slot" : "Click to edit slot"}
+                                      >
+                                        <div>
+                                          <div style={{ fontWeight: 800, color: '#1E3A8A', fontSize: '13px', marginBottom: '2px' }}>
+                                            {cellSlots[0].course_code}
+                                          </div>
+                                          <div style={{ fontSize: '11px', fontWeight: 600, color: '#334155', marginBottom: '3px', lineHeight: 1.2 }}>
+                                            {cellSlots[0].course_short}
+                                          </div>
+                                          <div style={{
+                                            fontSize: '10px',
+                                            fontWeight: 800,
+                                            display: 'inline-block',
+                                            padding: '1px 6px',
+                                            borderRadius: '4px',
+                                            background: cellSlots[0].is_lab ? '#DCFCE7' : '#EFF6FF',
+                                            color: cellSlots[0].is_lab ? '#166534' : '#1D4ED8',
+                                            marginBottom: '2px'
+                                          }}>
+                                            {cellSlots[0].room}
+                                          </div>
+                                          <div style={{ fontSize: '9.5px', color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            👤 {cellSlots[0].faculty_name}
+                                          </div>
+                                        </div>
                                       </td>
                                     );
                                   })}

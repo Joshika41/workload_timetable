@@ -831,14 +831,31 @@ class SwapSlotsRequest(BaseModel):
     slot_a_id: str
     slot_b_id: str
 
-PERIOD_TIMINGS = [
-    {"period": 1, "time": "08:30 - 09:20"},
-    {"period": 2, "time": "09:25 - 10:15"},
-    {"period": 3, "time": "10:30 - 11:20"},
-    {"period": 4, "time": "11:25 - 12:15"},
-    {"period": 5, "time": "01:00 - 01:50"},
-    {"period": 6, "time": "01:55 - 02:45"},
+PERIOD_TIMINGS_6 = [
+    {"period": 1, "time": "08:00 - 08:45"},
+    {"period": 2, "time": "08:45 - 09:30"},
+    {"period": 3, "time": "09:30 - 10:15"},
+    {"period": 4, "time": "10:30 - 11:15"},
+    {"period": 5, "time": "11:15 - 12:00"},
+    {"period": 6, "time": "12:00 - 12:45"},
 ]
+
+PERIOD_TIMINGS_12 = [
+    {"period": 1, "time": "08:00 - 08:45"},
+    {"period": 2, "time": "08:45 - 09:30"},
+    {"period": 3, "time": "09:30 - 10:15"},
+    {"period": 4, "time": "10:30 - 11:15"},
+    {"period": 5, "time": "11:15 - 12:00"},
+    {"period": 6, "time": "12:00 - 12:45"},
+    {"period": 7, "time": "12:45 - 01:30"},
+    {"period": 8, "time": "01:30 - 02:15"},
+    {"period": 9, "time": "02:30 - 03:15"},
+    {"period": 10, "time": "03:15 - 04:00"},
+    {"period": 11, "time": "04:00 - 04:45"},
+    {"period": 12, "time": "04:45 - 05:30"},
+]
+
+PERIOD_TIMINGS = PERIOD_TIMINGS_6
 
 WEEK_DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"]
 
@@ -921,9 +938,13 @@ def get_semester_weekly_timetable(
                     sub = subj_map.get(sa.subject_id) if sa else None
                     
                     d_name = day_names[e.day_index] if 0 <= e.day_index < len(day_names) else "MONDAY"
+                    # Check maximum period to determine if 12-period extended grid
+                    max_p = max((entry.start_period + (entry.duration_in_periods or 1) - 1 for entry in entries), default=6)
+                    active_timings = PERIOD_TIMINGS_12 if (max_p > 6 or ws.department_id in [1, 3]) else PERIOD_TIMINGS_6
+
                     for dur_offset in range(e.duration_in_periods or 1):
                         p_num = e.start_period + dur_offset
-                        timing_str = PERIOD_TIMINGS[p_num - 1]["time"] if 1 <= p_num <= len(PERIOD_TIMINGS) else ""
+                        timing_str = active_timings[p_num - 1]["time"] if 1 <= p_num <= len(active_timings) else ""
                         cat_key, cat_label, c_type = categorize_srm_course(sub.course_code if sub else "", sub.category if sub else "CORE")
                         canonical_schedule.append({
                             "id": f"canon_{e.id}_{dur_offset}",
@@ -937,11 +958,14 @@ def get_semester_weekly_timetable(
                             "course_type": c_type,
                             "room": room.room_code or room.room_name if room else "",
                             "faculty_name": fac.name if fac else "",
-                            "shift": "SH 1",
+                            "shift": "SH 1" if p_num <= 6 else "SH 2",
                             "section": section,
                             "is_lab": (e.session_type and "LAB" in str(e.session_type).upper()) or ("Lab" in (room.room_name if room else ""))
                         })
                 
+                max_p = max((s["period"] for s in canonical_schedule), default=6)
+                periods_return = PERIOD_TIMINGS_12 if (max_p > 6 or ws.department_id in [1, 3]) else PERIOD_TIMINGS_6
+
                 return {
                     "exists": True,
                     "is_canonical": True,
@@ -954,7 +978,8 @@ def get_semester_weekly_timetable(
                     "section_strength": sec_obj.student_strength if sec_obj else 50,
                     "schedule": canonical_schedule,
                     "days": WEEK_DAYS[:5],
-                    "periods": PERIOD_TIMINGS,
+                    "periods": periods_return,
+                    "grid_periods_count": len(periods_return),
                     "created_at": tv.created_at.isoformat() if hasattr(tv, 'created_at') and tv.created_at else None
                 }
 

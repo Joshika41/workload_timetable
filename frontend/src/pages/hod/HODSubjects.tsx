@@ -213,6 +213,30 @@ export default function HODSubjects() {
             }
           }
           setSubjects(res.subjects || []);
+
+          // Auto-load weekly timetable if already generated/published
+          if (res.programme_id) {
+            setIsTimetableLoading(true);
+            const targetSec = (res.sections && res.sections.includes(timetableSection)) ? timetableSection : (res.sections?.[0] || 'A');
+            academicApi.getWeeklyTimetable(res.programme_id, sem || selectedSemester, targetSec)
+              .then((ttData: any) => {
+                if (ttData && ttData.exists && ttData.schedule && ttData.schedule.length > 0) {
+                  setWeeklyTimetable(ttData.schedule);
+                  setIsTimetableLoaded(true);
+                  if (ttData.version_id) setCurrentVersionId(ttData.version_id);
+                  if (ttData.is_published !== undefined) setIsCurrentVersionPublished(ttData.is_published);
+                } else {
+                  setWeeklyTimetable([]);
+                  setIsTimetableLoaded(false);
+                }
+              })
+              .catch((err) => {
+                console.error("Failed to load existing weekly timetable:", err);
+                setWeeklyTimetable([]);
+                setIsTimetableLoaded(false);
+              })
+              .finally(() => setIsTimetableLoading(false));
+          }
         }
       })
       .catch(err => {
@@ -225,6 +249,31 @@ export default function HODSubjects() {
   useEffect(() => {
     fetchCurriculum(selectedSemester);
   }, [deptId, selectedSemester]);
+
+  // Reload weekly timetable when section changes
+  useEffect(() => {
+    if (programmeInfo?.programme_id && timetableSection) {
+      setIsTimetableLoading(true);
+      academicApi.getWeeklyTimetable(programmeInfo.programme_id, selectedSemester, timetableSection)
+        .then((ttData: any) => {
+          if (ttData && ttData.exists && ttData.schedule && ttData.schedule.length > 0) {
+            setWeeklyTimetable(ttData.schedule);
+            setIsTimetableLoaded(true);
+            if (ttData.version_id) setCurrentVersionId(ttData.version_id);
+            if (ttData.is_published !== undefined) setIsCurrentVersionPublished(ttData.is_published);
+          } else {
+            setWeeklyTimetable([]);
+            setIsTimetableLoaded(false);
+          }
+        })
+        .catch((err) => {
+          console.error("Failed to load section weekly timetable:", err);
+          setWeeklyTimetable([]);
+          setIsTimetableLoaded(false);
+        })
+        .finally(() => setIsTimetableLoading(false));
+    }
+  }, [timetableSection]);
 
   // Save Capacity
   const handleSaveCapacity = async () => {

@@ -129,7 +129,8 @@ export default function HODSubjects() {
   const [canonicalRoomsData, setCanonicalRoomsData] = useState<any[]>([]);
   const [timetableSection, setTimetableSection] = useState<string>('A');
   const [timetableFormat, setTimetableFormat] = useState<'SHEET' | 'MATRIX'>('MATRIX');
-  const [gridMode, setGridMode] = useState<'6_PERIOD' | '12_PERIOD'>(deptId === 1 || deptId === 3 ? '12_PERIOD' : '6_PERIOD');
+  const isExtendedDept = deptId === 1 || deptId === 3;
+  const gridMode: '6_PERIOD' | '12_PERIOD' = isExtendedDept ? '12_PERIOD' : '6_PERIOD';
   const [previewDisclaimer, setPreviewDisclaimer] = useState<string | null>(null);
   const [previewBlockers, setPreviewBlockers] = useState<string[]>([]);
   const [isProvisionalPreview, setIsProvisionalPreview] = useState<boolean>(false);
@@ -1295,40 +1296,22 @@ export default function HODSubjects() {
                       </div>
                     </div>
 
-                    {/* 12-Period Extended Grid Toggle */}
+                    {/* Fixed Department-Driven Grid Scope Badge */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>Grid Scope:</span>
-                      <div style={{ display: 'flex', background: '#E2E8F0', borderRadius: '8px', padding: '3px' }}>
-                        <button
-                          onClick={() => setGridMode('6_PERIOD')}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '6px',
-                            border: 'none',
-                            fontWeight: 700,
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            background: gridMode === '6_PERIOD' ? '#002147' : 'transparent',
-                            color: gridMode === '6_PERIOD' ? 'white' : '#64748B'
-                          }}
-                        >
-                          Standard (6 Periods)
-                        </button>
-                        <button
-                          onClick={() => setGridMode('12_PERIOD')}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '6px',
-                            border: 'none',
-                            fontWeight: 700,
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            background: gridMode === '12_PERIOD' ? '#2563EB' : 'transparent',
-                            color: gridMode === '12_PERIOD' ? 'white' : '#64748B'
-                          }}
-                        >
-                          ⚡ 12-Period Extended Grid
-                        </button>
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>Timetable Grid:</span>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 14px',
+                        borderRadius: '6px',
+                        background: isExtendedDept ? '#002147' : '#E2E8F0',
+                        color: isExtendedDept ? '#FFFFFF' : '#1E293B',
+                        fontWeight: 700,
+                        fontSize: '12px'
+                      }}>
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: isExtendedDept ? '#10B981' : '#64748B' }}></span>
+                        {isExtendedDept ? '12-Period Extended Grid (P1–P12)' : 'Standard Grid (6 Periods)'}
                       </div>
                     </div>
                   </div>

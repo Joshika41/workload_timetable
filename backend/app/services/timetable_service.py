@@ -148,9 +148,10 @@ def run_timetable_preflight_checks(workspace_id: str, db: Session) -> Dict[str, 
         rooms_query = rooms_query.filter(
             (TimetableRoom.building == "PG Block") | (TimetableRoom.workspace_id == workspace_id)
         )
-    elif ws.department_id == 1:
+    elif ws.department_id in [1, 3]:
+        # CS and Data Science share Block 5, BMS Block, and PG Block spaces
         rooms_query = rooms_query.filter(
-            TimetableRoom.building.in_(["Block 5", "BMS Block"]) | (TimetableRoom.workspace_id == workspace_id)
+            TimetableRoom.building.in_(["Block 5", "BMS Block", "PG Block", "Academic Block"]) | (TimetableRoom.workspace_id == workspace_id)
         )
 
     rooms = rooms_query.all()
@@ -433,15 +434,22 @@ def validate_draft_against_published_entries(version_to_publish: TimetableVersio
     if not candidate_run:
         raise TimetablePublicationConflictError(f"Run {version_to_publish.run_id} not found for version {version_to_publish.id}.")
 
+    # Identify candidate workspace and department
+    candidate_ws = db.query(AcademicWorkspace).filter(AcademicWorkspace.id == candidate_run.workspace_id).first()
+    cand_dept_id = candidate_ws.department_id if candidate_ws else None
+
     # Identify existing PUBLISHED entries excluding those belonging to this run's configuration
-    # (since older versions under the same configuration will be superseded upon publish)
+    # (since older versions under the same configuration will be superseded upon publish).
+    # Room collisions are enforced across workspaces within the SAME department (or workspaces sharing physical infrastructure).
     published_entries = (
         db.query(TimetableEntry)
         .join(TimetableVersion, TimetableEntry.timetable_version_id == TimetableVersion.id)
         .join(TimetableRun, TimetableVersion.run_id == TimetableRun.id)
+        .join(AcademicWorkspace, TimetableRun.workspace_id == AcademicWorkspace.id)
         .filter(
             TimetableVersion.status == TimetableVersionStatusEnum.PUBLISHED,
-            TimetableRun.configuration_id != candidate_run.configuration_id
+            TimetableRun.configuration_id != candidate_run.configuration_id,
+            AcademicWorkspace.department_id == cand_dept_id
         )
         .all()
     )

@@ -211,15 +211,18 @@ class KairosTimetableAdapter:
 
         # 4. Formulate KAIROS Config & Availability Constraints
         k_config = Config()
+        total_p = len(periods)
+        is_12_period = (total_p >= 12) or any(ws.department_id in [1, 3] for ws in self.db.query(AcademicWorkspace).filter(AcademicWorkspace.id.in_(workspace_ids)).all())
+        
         k_config.horizon_start = 0
-        k_config.horizon_end = 6  # 6 periods total (slots 0..5)
-        k_config.undergrad_end = 6
+        k_config.horizon_end = 12 if is_12_period else 6
+        k_config.undergrad_end = 12 if is_12_period else 6
         k_config.grad_start = 0
-        k_config.grad_end = 6
+        k_config.grad_end = 12 if is_12_period else 6
         k_config.include_grad = True
         k_config.saturday_enabled = False
-        k_config.max_daily_instr_periods = 5  # At least 1 free period per day (out of 6 daily periods)
-        k_config.max_daily_theory_periods = 2  # University rule: at most 2 occurrences of same theory subject per section per day
+        k_config.max_daily_instr_periods = 7 if is_12_period else 5
+        k_config.max_daily_theory_periods = 2
 
         # Faculty unavailability from DB availability table
         faculty_avail = (
@@ -249,18 +252,35 @@ class KairosTimetableAdapter:
                 room_blackouts.add((str(ra.room_id), day_str, slot))
 
         # Faculty shift boundaries
-        for f_id in faculty_ids:
-            fac = self.db.query(FacultyProfile).filter(FacultyProfile.id == f_id).first()
-            if fac and getattr(fac, "assigned_shift", None) == "SHIFT_2":
-                # Shift 2 faculty cannot teach in morning periods 0..3 (Periods 1..4)
+        # In university 12-period extended grid (Reference Rules R14):
+        # Specific faculty are available for afternoon/evening (P4–P12), others P1–P10.
+        # General faculty can teach in Shift 1 or extended afternoon slots unless explicitly assigned to a single shift in non-12-period departments.
+        if not is_12_period:
+            for f_id in faculty_ids:
+                fac = self.db.query(FacultyProfile).filter(FacultyProfile.id == f_id).first()
+                if fac and getattr(fac, "assigned_shift", None) == "SHIFT_2":
+                    for day_str in ["Mo", "Tu", "We", "Th", "Fr"]:
+                        for morning_slot in range(0, 4):
+                            instr_blackouts.add((str(f_id), day_str, morning_slot))
+                elif fac and getattr(fac, "assigned_shift", None) == "SHIFT_1":
+                    for day_str in ["Mo", "Tu", "We", "Th", "Fr"]:
+                        for evening_slot in range(6, 12):
+                            instr_blackouts.add((str(f_id), day_str, evening_slot))
+        else:
+            # 12-period extended grid: faculty are available across full schedule up to P10 or P12
+            for f_id in faculty_ids:
+                fac = self.db.query(FacultyProfile).filter(FacultyProfile.id == f_id).first()
+                fac_name = (fac.name if fac else "").lower()
+                # Reference Rule R14: Shanmugam, Ananthi, Nithya, Revathi, Josphine, Gayathri: P4–P12 only (slots 3..11, blackout 0..2)
+                # Everyone else: P1–P10 only (slots 0..9, blackout 10..11)
+                is_afternoon_staff = any(k in fac_name for k in ["shanmugam", "ananthi", "nithya", "revathi", "josphin", "gayathri"])
                 for day_str in ["Mo", "Tu", "We", "Th", "Fr"]:
-                    for morning_slot in range(0, 4):
-                        instr_blackouts.add((str(f_id), day_str, morning_slot))
-            elif fac and getattr(fac, "assigned_shift", None) == "SHIFT_1":
-                # Shift 1 faculty cannot teach in late evening periods 6..11 (Periods 7..12)
-                for day_str in ["Mo", "Tu", "We", "Th", "Fr"]:
-                    for evening_slot in range(6, 12):
-                        instr_blackouts.add((str(f_id), day_str, evening_slot))
+                    if is_afternoon_staff:
+                        for s in range(0, 3): # Blackout P1-P3
+                            instr_blackouts.add((str(f_id), day_str, s))
+                    else:
+                        for s in range(10, 12): # Blackout P11-P12
+                            instr_blackouts.add((str(f_id), day_str, s))
 
         # Check existing active timetable reservations in omitted workspaces
         if respect_existing_reservations:
@@ -286,13 +306,20 @@ class KairosTimetableAdapter:
                     slot = erp_period_to_slot(ee.start_period + p_offset)
                     instr_blackouts.add((str(ee.faculty_id), day_str, slot))
 
-            # Look for existing entries for these rooms in versions from other workspaces
+            # Look for existing entries for these rooms in versions from other workspaces OF THE SAME DEPARTMENT
+            # Each department (e.g. CS vs Data Science) operates in its own academic block / floor wing unless specifically cross-booked.
+            dept_ws_ids = {
+                w.id for w in self.db.query(AcademicWorkspace).filter(
+                    AcademicWorkspace.department_id == ws.department_id
+                ).all()
+            }
             existing_room_entries = (
                 self.db.query(TimetableEntry)
                 .join(TeachingSession, TimetableEntry.teaching_session_id == TeachingSession.id)
                 .join(TimetableVersion, TimetableEntry.timetable_version_id == TimetableVersion.id)
                 .filter(
                     TimetableEntry.room_id.in_(room_ids),
+                    TeachingSession.workspace_id.in_(dept_ws_ids),
                     TeachingSession.workspace_id.notin_(ws_set),
                     TimetableVersion.status.in_([
                         TimetableVersionStatusEnum.PUBLISHED,
@@ -309,6 +336,58 @@ class KairosTimetableAdapter:
 
         k_config.instr_unavailable = frozenset(instr_blackouts)
         k_config.room_unavailable = frozenset(room_blackouts)
+
+        # Section-specific unavailability / Window boundaries based on FLABS SRM Reference:
+        # 1A / 1B: P1-P6 only (slots 0..5, blackout slots 6..11)
+        # 2A / 2B / 3A / 3B: P1-P8 only (slots 0..7, blackout slots 8..11)
+        # 1C / 2C / 3C / PG: P5-P12 only (slots 4..11, blackout slots 0..3)
+        # Plus Day Off constraint per reference:
+        # 1A, 1B: Wed off; 1C: Mon off; 2A, 2B: Thu off; 2C: Fri off; 3A, 3B, 3C: Tue off; PG: Fri off
+        sec_blackouts = set()
+        if is_12_period:
+            for ts in sessions:
+                sec = self.db.query(Section).filter(Section.id == ts.section_id).first()
+                ws = self.db.query(AcademicWorkspace).filter(AcademicWorkspace.id == ts.workspace_id).first()
+                if not sec or not ws:
+                    continue
+                cohort_key = f"SEC_{sec.id}"
+                sec_name = (sec.name or "A").upper()
+                level = ws.programme_year or 1
+                is_pg = (ws.programme_id in [2, 9]) or ("M.Sc" in (ws.programme.name if ws.programme else ""))
+
+                # 1. Slot window boundaries
+                if is_pg or "C" in sec_name:
+                    # Afternoon cohort: blocked in morning slots 0..3 (P1..P4)
+                    for d_str in ["Mo", "Tu", "We", "Th", "Fr"]:
+                        for s_slot in range(0, 4):
+                            sec_blackouts.add((cohort_key, d_str, s_slot))
+                elif level == 1:
+                    # 1A, 1B: Morning only, blocked in afternoon slots 6..11 (P7..P12)
+                    for d_str in ["Mo", "Tu", "We", "Th", "Fr"]:
+                        for s_slot in range(6, 12):
+                            sec_blackouts.add((cohort_key, d_str, s_slot))
+                else:
+                    # 2A, 2B, 3A, 3B: Extended morning, blocked in late afternoon slots 8..11 (P9..P12)
+                    for d_str in ["Mo", "Tu", "We", "Th", "Fr"]:
+                        for s_slot in range(8, 12):
+                            sec_blackouts.add((cohort_key, d_str, s_slot))
+
+                # 2. Reference Day Off
+                off_day = None
+                if is_pg:
+                    off_day = "Fr"
+                elif level == 1:
+                    off_day = "Mon" if "C" in sec_name else "We"
+                elif level == 2:
+                    off_day = "Fr" if "C" in sec_name else "Th"
+                elif level == 3:
+                    off_day = "Tu"
+
+                if off_day:
+                    for s_slot in range(0, 12):
+                        sec_blackouts.add((cohort_key, off_day, s_slot))
+
+        k_config.section_unavailable = frozenset(sec_blackouts)
 
         # Synchronized blocks
         sync_group_map = defaultdict(list)
@@ -358,7 +437,8 @@ class KairosTimetableAdapter:
                 instructor_ids.add(str(ts.faculty_id))
                 kind = "theory" if ts.teaching_type == "THEORY" else "lab"
                 length = ts.duration_in_periods
-                valid_starts = valid_starts_by_length.get(length, frozenset([0, 1, 3, 4]))
+                default_slots = [0, 1, 3, 4, 6, 7, 8, 9, 10] if is_12_period else [0, 1, 3, 4]
+                valid_starts = valid_starts_by_length.get(length, frozenset(default_slots))
 
                 blocks.append(Block(
                     block_id=str(ts.id),

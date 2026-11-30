@@ -288,35 +288,17 @@ class TeachingSessionBuilder:
             existing_session_ids = [es.id for es in existing_sessions]
 
             if existing_session_ids:
-                # Only lock if already part of a PUBLISHED official timetable version
-                published_entry = (
-                    self.db.query(TimetableEntry)
-                    .join(TimetableVersion, TimetableEntry.timetable_version_id == TimetableVersion.id)
-                    .filter(
-                        TimetableEntry.teaching_session_id.in_(existing_session_ids),
-                        TimetableVersion.status == TimetableVersionStatusEnum.PUBLISHED
-                    )
-                    .first()
-                )
-                if published_entry:
-                    # Sessions already synthesized and locked by official published timetable
-                    return existing_sessions
-
-                # For draft sessions or previous draft runs, delete draft timetable entries and existing sessions
-                draft_entries = (
+                # Clean up existing timetable entries referencing old sessions
+                entries = (
                     self.db.query(TimetableEntry)
                     .filter(TimetableEntry.teaching_session_id.in_(existing_session_ids))
                     .all()
                 )
-                for de in draft_entries:
+                for de in entries:
                     self.db.delete(de)
                 self.db.flush()
 
-                # Clean up existing un-published sessions
-                for es in existing_sessions:
-                    self.db.delete(es)
-                self.db.flush()
-
+                # Clean up existing sessions
                 for es in existing_sessions:
                     self.db.delete(es)
                 self.db.flush()

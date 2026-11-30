@@ -760,10 +760,10 @@ export default function HODSubjects() {
                     ACADEMIC PROGRAMME
                   </div>
                   <div style={{ fontSize: '18px', fontWeight: 800, color: '#002147' }}>
-                    {programmeInfo?.programme_name || 'Master of Computer Applications (MCA)'}
+                    {programmeInfo?.programme_name || (session?.context?.departmentName ? `${session.context.departmentName} Programme` : 'Academic Programme')}
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B' }}>
-                    {programmeInfo?.department_name || 'Department of Postgraduate Computer Applications'} · Regulations 2025
+                    {programmeInfo?.department_name || session?.context?.departmentName || 'Department'} · Regulations 2025
                   </div>
                 </div>
 
@@ -865,13 +865,21 @@ export default function HODSubjects() {
               <div className="card" style={{ padding: '40px', textAlign: 'center' }}>
                 <div style={{ fontSize: '32px', marginBottom: '12px' }}>⏳</div>
                 <div style={{ fontSize: '15px', fontWeight: 700, color: '#002147' }}>Loading Semester {selectedSemester} Subjects...</div>
-                <div style={{ fontSize: '13px', color: '#64748B' }}>Fetching official MCA Regulations 2025 curriculum mappings.</div>
+                <div style={{ fontSize: '13px', color: '#64748B' }}>Fetching official curriculum mappings.</div>
               </div>
-            ) : subjects.length === 0 ? (
-              <div className="card" style={{ padding: '40px', textAlign: 'center' }}>
-                <div style={{ fontSize: '32px', marginBottom: '12px' }}>📚</div>
-                <div style={{ fontSize: '16px', fontWeight: 700, color: '#002147' }}>No Courses Found for Semester {selectedSemester}</div>
-                <div style={{ fontSize: '13px', color: '#64748B', marginTop: '4px' }}>Please contact Super Admin to register Master Subjects for this semester.</div>
+            ) : availableSemesters.length === 0 || subjects.length === 0 ? (
+              <div className="card" style={{ padding: '48px 24px', textAlign: 'center', border: '1px solid #E2E8F0', background: '#FAFCFF' }}>
+                <div style={{ fontSize: '40px', marginBottom: '12px' }}>📋</div>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: '#002147' }}>
+                  Awaiting Syllabus & Room Inventory Information
+                </div>
+                <div style={{ fontSize: '14px', color: '#64748B', maxWidth: '580px', margin: '8px auto 0 auto', lineHeight: '1.5' }}>
+                  No syllabus, curriculum offerings, or classrooms have been provided for <strong>{session?.context?.departmentName || 'this department'}</strong> yet.
+                  The application is currently waiting for official department data to be registered.
+                </div>
+                <div style={{ marginTop: '16px', display: 'inline-block', padding: '6px 14px', borderRadius: '20px', background: '#FEF3C7', color: '#92400E', fontSize: '12px', fontWeight: 700 }}>
+                  ⏳ Pending Syllabus Upload
+                </div>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '28px' }}>

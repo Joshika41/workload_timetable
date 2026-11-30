@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_
 from typing import List, Optional
 from collections import defaultdict
 from app.database.connection import get_db
@@ -149,46 +150,101 @@ def get_faculty_semesters(
     current_user: User = Depends(require_role([RoleEnum.FACULTY.value]))
 ):
     """Returns subjects grouped by semester for the faculty's department."""
-    from app.models.domain import CurriculumOffering, Programme, Department
+    from app.models.domain import CurriculumOffering, Programme, Department, Subject, SemesterTypeEnum
     from collections import defaultdict
     
     dept = db.query(Department).filter(Department.id == current_user.department_id).first()
     if not dept:
         return []
-    
-    # Find programmes in this department
-    prog_query = db.query(Programme).filter(Programme.department_id == dept.id)
-    
-    # Restrict to programmes mapped in FacultyProgrammeScope
-    from app.models.domain import FacultyProfile, FacultyProgrammeScope
-    fp = db.query(FacultyProfile).filter(FacultyProfile.user_id == current_user.id).first()
-    if fp:
-        mapped_prog_ids = [s.programme_id for s in db.query(FacultyProgrammeScope).filter(FacultyProgrammeScope.faculty_id == fp.id).all()]
-        if mapped_prog_ids:
-            prog_query = prog_query.filter(Programme.id.in_(mapped_prog_ids))
 
-    if programme_type:
-        prog_query = prog_query.filter(Programme.programme_type == programme_type)
-    programmes = prog_query.all()
-    prog_ids = [p.id for p in programmes]
-    prog_map = {p.id: p.name for p in programmes}
-    
-    if not prog_ids:
-        return []
-    
-    # Get offerings matching semester type and department programmes
-    from app.models.domain import SemesterTypeEnum
     try:
         sem_enum = SemesterTypeEnum(semester_type)
     except ValueError:
         return []
-    
-    offerings = db.query(CurriculumOffering).options(
-        joinedload(CurriculumOffering.subject)
-    ).filter(
-        CurriculumOffering.programme_id.in_(prog_ids),
-        CurriculumOffering.semester_type == sem_enum
-    ).all()
+
+    from app.models.domain import FacultyProfile, FacultyProgrammeScope
+    fp = db.query(FacultyProfile).filter(FacultyProfile.user_id == current_user.id).first()
+
+    # SERVICE DEPARTMENTS SPECIAL DISCOVERY (Maths: 9, English: 10, Languages: 11)
+    is_service_dept = dept.id in (9, 10, 11)
+    if is_service_dept:
+        # Determine subject keyword filtering based on department
+        domain_patterns = []
+        if dept.id == 9: # Mathematics
+            domain_patterns = ['math', 'discrete', 'statistic', 'calculus', 'numerical', 'quantitative', 'algebra']
+        elif dept.id == 10: # English
+            domain_patterns = ['english', 'communication', 'verbal']
+        elif dept.id == 11: # Languages (Tamil, Hindi, French)
+            domain_patterns = ['tamil', 'hindi', 'french']
+
+        # Find all subjects matching domain across the university
+        service_subjects = db.query(Subject).filter(
+            or_(*[Subject.course_name.ilike(f"%{pat}%") for pat in domain_patterns])
+        ).all()
+        service_subject_ids = [s.id for s in service_subjects]
+
+        # Find offerings where host departments offer these service subjects
+        offerings = db.query(CurriculumOffering).options(
+            joinedload(CurriculumOffering.subject),
+            joinedload(CurriculumOffering.programme)
+        ).filter(
+            CurriculumOffering.subject_id.in_(service_subject_ids),
+            CurriculumOffering.semester_type == sem_enum
+        ).all()
+
+        host_prog_ids = list({o.programme_id for o in offerings})
+        host_progs = db.query(Programme).filter(Programme.id.in_(host_prog_ids)).all()
+        prog_map = {p.id: p.name for p in host_progs}
+    elif 'Postgraduate' in (dept.name or '') or dept.id == 5:
+        # MCA DEPARTMENT (Cross-Teaching in UG Computer courses during project semesters)
+        # 1. Own MCA Programmes
+        dept_progs = db.query(Programme).filter(Programme.department_id == dept.id).all()
+        dept_prog_ids = [p.id for p in dept_progs]
+        
+        # 2. Eligible UG programmes offering computer science courses (CS, BCA, AIML, Data Science)
+        ug_progs = db.query(Programme).filter(
+            Programme.programme_type == 'UG',
+            Programme.department_id.in_([1, 2, 3, 4, 6])
+        ).all()
+        all_eligible_progs = dept_progs + ug_progs
+        prog_map = {p.id: p.name for p in all_eligible_progs}
+
+        # Query offerings across own MCA + eligible UG programmes
+        offerings = db.query(CurriculumOffering).options(
+            joinedload(CurriculumOffering.subject),
+            joinedload(CurriculumOffering.programme)
+        ).filter(
+            CurriculumOffering.programme_id.in_([p.id for p in all_eligible_progs]),
+            CurriculumOffering.semester_type == sem_enum
+        ).all()
+    else:
+        # Standard Academic Department
+        prog_query = db.query(Programme).filter(Programme.department_id == dept.id)
+        if fp:
+            mapped_prog_ids = [s.programme_id for s in db.query(FacultyProgrammeScope).filter(FacultyProgrammeScope.faculty_id == fp.id).all()]
+            if mapped_prog_ids:
+                dept_progs_with_offerings = db.query(CurriculumOffering.programme_id).filter(
+                    CurriculumOffering.programme_id.in_([p.id for p in db.query(Programme).filter(Programme.department_id == dept.id).all()])
+                ).distinct().all()
+                valid_prog_ids = {p[0] for p in dept_progs_with_offerings}
+                allowed_prog_ids = list(set(mapped_prog_ids).union(valid_prog_ids))
+                prog_query = prog_query.filter(Programme.id.in_(allowed_prog_ids))
+
+        if programme_type:
+            prog_query = prog_query.filter(Programme.programme_type == programme_type)
+        programmes = prog_query.all()
+        prog_ids = [p.id for p in programmes]
+        prog_map = {p.id: p.name for p in programmes}
+        
+        if not prog_ids:
+            return []
+        
+        offerings = db.query(CurriculumOffering).options(
+            joinedload(CurriculumOffering.subject)
+        ).filter(
+            CurriculumOffering.programme_id.in_(prog_ids),
+            CurriculumOffering.semester_type == sem_enum
+        ).all()
     
     # Group by (semester, programme)
     grouped = defaultdict(list)

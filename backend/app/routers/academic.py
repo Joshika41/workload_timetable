@@ -471,26 +471,52 @@ def get_curriculum_subjects(
     Includes tick-selection state (requires_preference) so HOD can select offered subjects.
     """
     target_prog = None
+    target_dept = None
+    if department_id:
+        target_dept = db.query(Department).filter(Department.id == department_id).first()
+
     if programme_id:
         target_prog = db.query(Programme).filter(Programme.id == programme_id).first()
+        if target_prog and not target_dept:
+            target_dept = db.query(Department).filter(Department.id == target_prog.department_id).first()
     elif department_id:
         target_prog = db.query(Programme).filter(Programme.department_id == department_id).first()
     
+    # Strictly do NOT fallback to MCA or another department's programme.
+    # If a department has no programme or curriculum seeded yet, return a graceful empty state.
     if not target_prog:
-        # Fallback to MCA (id 6)
-        target_prog = db.query(Programme).filter(Programme.id == 6).first()
-        if not target_prog:
-            target_prog = db.query(Programme).first()
-            
-    if not target_prog:
-        return {"programme_id": 0, "programme_name": "", "department_id": 0, "semesters": [], "subjects": []}
+        dept_name = target_dept.name if target_dept else "Department"
+        return {
+            "has_data": False,
+            "programme_id": 0,
+            "programme_name": "No Programme Configured",
+            "department_name": dept_name,
+            "programme_type": "UG",
+            "semesters": [],
+            "sections": [],
+            "subjects": [],
+            "status": "WAITING_FOR_DATA",
+            "message": f"No curriculum or syllabus has been configured for {dept_name} yet. Waiting for department syllabus and room inventory data."
+        }
 
     query = db.query(CurriculumOffering).filter(CurriculumOffering.programme_id == target_prog.id)
     all_offerings = query.all()
     available_sems = sorted(list(set(o.semester for o in all_offerings)))
     
     if not available_sems:
-        available_sems = [1, 2, 3, 4] if target_prog.programme_type == "PG" else [1, 2, 3, 4, 5, 6]
+        dept_name = target_dept.name if target_dept else target_prog.name
+        return {
+            "has_data": False,
+            "programme_id": target_prog.id,
+            "programme_name": target_prog.name,
+            "department_name": dept_name,
+            "programme_type": target_prog.programme_type or "UG",
+            "semesters": [],
+            "sections": [],
+            "subjects": [],
+            "status": "WAITING_FOR_DATA",
+            "message": f"Syllabus for {target_prog.name} is currently waiting to be provided. No subjects found."
+        }
 
     filtered_offerings = [o for o in all_offerings if (semester is None or o.semester == semester)]
 
@@ -547,6 +573,7 @@ def get_curriculum_subjects(
         active_sections = ["A", "B", "C", "D"] if (target_prog.id == 1 and semester in [3, 4, 5, 6]) else ["A", "B"]
 
     return {
+        "has_data": len(subjects_data) > 0,
         "programme_id": target_prog.id,
         "programme_name": target_prog.name,
         "department_id": target_prog.department_id,
